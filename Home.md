@@ -1,152 +1,95 @@
-QuickStart - Use RGW
-===================================
+# Learn ceph by ceph/demo
+- [Learn ceph by ceph/demo](#learn-ceph-by-cephdemo)
+  - [Prepare image](#prepare-image)
+  - [Build image](#build-image)
+  - [ENV(default value)](#envdefault-value)
+  - [Start ceph-demo](#start-ceph-demo)
+  - [Check service status](#check-service-status)
+    - [check processes](#check-processes)
+    - [check ports](#check-ports)
 
-<!-- TOC depthFrom:1 depthTo:6 withLinks:1 updateOnSave:1 orderedList:0 -->
+  - [Check RGW service](#check-rgw-service)
+  - [Usage](#usage)
 
-		- [create user](#create-user)
-		- [add Capabilities](#add-capabilities)
-		- [get user info](#get-user-info)
-		- [configure](#configure)
-		- [modify /root/.s3cfg](#modify-roots3cfg)
-		- [test connect rgw](#test-connect-rgw)
-		- [manage bucket](#manage-bucket)
-		- [manage file](#manage-file)
+## Prepare image
 
-<!-- /TOC -->
+```shell
+$ docker pull ceph/demo
+```
 
+## Build image
 
-Manage user
-----------------------------
+```shell
+$ docker build -t xjimmyshcn/ceph .
+```
 
-### create user
+## ENV(default value)
 
-    $ radosgw-admin user create --uid=jimmy --display-name="Jimmy Xu" --email==xjimmyshcn@gmail.com
+```shell
+CLUSTER = ceph
+RGW_NAME = $(hostname -s)
+MON_NAME = $(hostname -s)
+RGW_CIVETWEB_PORT = 8800  # the port of the rados gateway (DEFAULT: 80)
+CEPH_REST_API_PORT = 5500 # Ceph REST API is a WSGI application and it listens on port 5000 by default
+MON_IP = ${host_ip}
+```
 
-### add Capabilities
+## Start ceph-demo
 
-    $ radosgw-admin caps add --uid=jimmy --caps="users=*"
-    $ radosgw-admin caps add --uid=jimmy --caps="buckets=*"
-    $ radosgw-admin caps add --uid=jimmy --caps="metadata=*"
-    $ radosgw-admin caps add --uid=jimmy --caps="zone=*"
+```shell
+$ HOST_IP=$(grep " $(route -n | awk '/UG/{print $NF}' ) " <(ip route) | grep  -v default | grep src | awk '{for(i=1;i<=NF;i++){if($i=="src"){print $(i+1)}}}')
+$ PREFIX=$(grep " $(route -n | awk '/UG/{print $NF}' ) " <(ip route) | grep  -v default | grep src | awk '{print $1}')
 
-### get user info
+$ docker run -d --name=ceph-demo --privileged=true --net=host -v /etc/ceph:/etc/ceph -v /dev:/dev -v /sys:/sys -e MON_IP=${HOST_IP} -e CEPH_NETWORK=${PREFIX} xjimmyshcn/ceph
+```
 
-    $ radosgw-admin user info --uid=jimmy | jq ".keys,.caps"
-      [
-        {
-          "secret_key": "aloXl3pB0pKgj2g33EnKMWfPiOlTKwz0wdLhIC5n",
-          "access_key": "0QM6VTV44WGX8WNWKLPB",
-          "user": "jimmy"
-        }
-      ]
-      [
-        { "perm": "*", "type": "buckets" },
-        { "perm": "*", "type": "metadata" },
-        { "perm": "*", "type": "users" },
-        { "perm": "*", "type": "zone" }
-      ]
+## Check service status
+### check processes
 
+```shell
+$ docker exec -it ceph-demo ps -ef
+  UID        PID  PPID  C STIME TTY          TIME CMD
+  root         1     0  1 10:11 ?        00:00:00 /usr/bin/python /usr/bin/ceph --cluster ceph -w
+  root        20     1  1 10:11 ?        00:00:00 ceph-mon --cluster ceph -i mini-ubuntu --public-addr 192.168.1.137
+  root       179     1  7 10:11 ?        00:00:00 ceph-osd --cluster ceph -i 0 -k /var/lib/ceph/osd/ceph-0/keyring
+  root       389     1  0 10:11 ?        00:00:00 ceph-mds --cluster ceph -i 0
+  root       443     1  1 10:11 ?        00:00:00 radosgw -c /etc/ceph/ceph.conf -n client.radosgw.gateway -k /var/lib/ceph/radosgw/mini-ubuntu/keyring --rgw-socket-path= --rgw-frontends=civetweb port=8800
+  root       446     1  3 10:11 ?        00:00:00 /usr/bin/python /usr/bin/ceph-rest-api --cluster ceph -n client.admin
+```
 
-Config s3cmd for RGW
-----------------------------
+### check ports
 
-### configure
+```shell
+$ docker exec -it ceph-demo netstat -tnopl | grep -v " - "
+  Active Internet connections (only servers)
+  Proto Recv-Q Send-Q Local Address           Foreign Address         State       PID/Program name Timer
+  tcp        0      0 192.168.1.137:6801      0.0.0.0:*               LISTEN      179/ceph-osd     off (0.00/0/0)
+  tcp        0      0 192.168.1.137:6802      0.0.0.0:*               LISTEN      179/ceph-osd     off (0.00/0/0)
+  tcp        0      0 192.168.1.137:6803      0.0.0.0:*               LISTEN      179/ceph-osd     off (0.00/0/0)
+  tcp        0      0 192.168.1.137:6804      0.0.0.0:*               LISTEN      179/ceph-osd     off (0.00/0/0)
+  tcp        0      0 192.168.1.137:6805      0.0.0.0:*               LISTEN      389/ceph-mds     off (0.00/0/0)
+  tcp        0      0 0.0.0.0:5500            0.0.0.0:*               LISTEN      446/python       off (0.00/0/0)
+  tcp        0      0 0.0.0.0:8800            0.0.0.0:*               LISTEN      443/radosgw      off (0.00/0/0)
+  tcp        0      0 192.168.1.137:6789      0.0.0.0:*               LISTEN      20/ceph-mon      off (0.00/0/0)
+```
 
-    $ s3cmd --configure
-      ...
-      Configuration saved to '/root/.s3cfg'
+## Check RGW service
 
+```shell
+$ xmllint --format <(curl -s http://127.0.0.1:8800)
+```
 
-### modify /root/.s3cfg
+```xml
+  <?xml version="1.0" encoding="UTF-8"?>
+  <ListAllMyBucketsResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+    <Owner>
+      <ID>anonymous</ID>
+      <DisplayName/>
+    </Owner>
+    <Buckets/>
+  </ListAllMyBucketsResult>
+```
 
-    $ HOST_BASE=$(hostname):8800
-    $ sed -r -i "s/host_base =.*/host_base = ${HOST_BASE}/" /root/.s3cfg
-    $ sed -r -i "s/host_bucket =.*/host_bucket = %(bucket)s.${HOST_BASE}/" /root/.s3cfg
-
-    #hostname is mini-ubuntu
-    $ grep host_ /root/.s3cfg
-      host_base = mini-ubuntu:8800
-      host_bucket = %(bucket)s.mini-ubuntu:8800
-
-
-### test connect rgw
-
-    $ s3cmd  --configure
-      ...
-      Test access with supplied credentials? [Y/n]
-      Please wait, attempting to list all buckets...
-      Success. Your access key and secret key worked fine :-)
-      ...
-
-
-use s3cmd
-----------------------------
-
-### manage bucket
-
-    $ s3cmd mb s3://TEST
-      Bucket 's3://TEST/' created
-
-    $ s3cmd ls
-      2016-01-20 10:44  s3://TEST
-
-    $ s3cmd rb s3://TEST
-      Bucket 's3://TEST/' removed
-
-### manage file
-
-    $ echo hello > hello.txt
-
-    $ s3cmd put hello.txt s3://TEST/hello.txt
-      'hello.txt' -> 's3://TEST/hello.txt'  [1 of 1]
-       6 of 6   100% in    0s   532.15 B/s  done
-
-    $ s3cmd ls s3://TEST
-      2016-01-20 10:54         6   s3://TEST/hello.txt
-
-    $ s3cmd setacl s3://TEST/hello.txt  --acl-public
-      s3://TEST/hello.txt: ACL set to Public  [1 of 1]
-
-    $ curl http://127.0.0.1:8800/TEST/hello.txt
-      hello
-
-    $ s3cmd del s3://TEST/hello.txt
-      delete: 's3://TEST/hello.txt'
-
-
-Use radosgw-admin
-----------------------------
-
-    $ radosgw-admin bucket stats
-     [
-         "TEST",
-         {
-             "bucket": "TEST",
-             "pool": ".rgw.buckets",
-             "index_pool": ".rgw.buckets.index",
-             "id": "default.4108.6",
-             "marker": "default.4108.6",
-             "owner": "jimmy",
-             "ver": "0#13",
-             "master_ver": "0#0",
-             "mtime": "2016-01-20 10:49:09.000000",
-             "max_marker": "0#",
-             "usage": {
-                 "rgw.main": {
-                     "size_kb": 5,
-                     "size_kb_actual": 12,
-                     "num_objects": 2
-                 }
-             },
-             "bucket_quota": {
-                 "enabled": false,
-                 "max_size_kb": -1,
-                 "max_objects": -1
-             }
-         }
-     ]
-
-    $ radosgw-admin bucket list
-       [
-           "TEST"
-       ]
+## Usage
+- [Use RGW](rgw_usage.md)
+- [Use RBD](rbd_usage.md)
